@@ -16,6 +16,7 @@ Blender extension repository (Blender 4.2+) with auto-update support.
 | Аддон | Описание |
 |---|---|
 | [Bone Gradient](addons/bone_gradient) | Градиент веса от тела кости (капсулы) во все стороны, режим Weight Paint |
+| [Rigify Color L/R](addons/rigify_color_lr) | Кнопка «Generate & Color» для Rigify: цвета костей, фикс DEF, глаза, asset-механизм, IK/FK-переключатели, эмоции бровей, формы root/torso |
 
 ## Как выпустить обновление
 

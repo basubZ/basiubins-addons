@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "rigify_color_lr"
+version = "5.1.0"
+name = "Rigify Color L/R"
+tagline = "Rigify post-gen: colors, IK/FK switches, brows, asset mechanism"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["Rigging"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
