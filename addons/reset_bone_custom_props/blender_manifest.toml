@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "reset_bone_custom_props"
+version = "1.0.0"
+name = "Reset Bone Custom Properties"
+tagline = "Reset pose bone custom properties to their default values"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["Animation", "Rigging"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
