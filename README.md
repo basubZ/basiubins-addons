@@ -1,0 +1,30 @@
+# Basiubins Addons
+
+Blender extension repository (Blender 4.2+) with auto-update support.
+
+## Подключение в Blender
+
+1. **Edit → Preferences → Get Extensions → Repositories** (выпадающее меню справа сверху) → **+** → **Add Remote Repository**
+2. URL: `https://basubz.github.io/basiubins-addons/index.json`
+3. Включить **Check for Updates on Startup**
+4. Во вкладке **Get Extensions** найти аддон и нажать **Install**
+
+После этого Blender сам будет предлагать обновления при запуске.
+
+## Аддоны
+
+| Аддон | Описание |
+|---|---|
+| [Bone Gradient](addons/bone_gradient) | Градиент веса от тела кости (капсулы) во все стороны, режим Weight Paint |
+
+## Как выпустить обновление
+
+1. Изменить код в `addons/<addon>/`
+2. Поднять `version` в `addons/<addon>/blender_manifest.toml` (например `1.2.0` → `1.2.1`)
+3. `git commit` + `git push`
+
+GitHub Action соберёт zip, обновит `index.json` и опубликует на GitHub Pages (~1 мин). Без повышения версии Blender обновление не увидит.
+
+Новый аддон: создать папку `addons/<id>/` с `__init__.py` и `blender_manifest.toml`.
+
+Проверить локально: `python3 build.py` (результат в `dist/`).

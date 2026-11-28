@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "bone_gradient"
+version = "1.2.0"
+name = "Bone Gradient (Weight Paint)"
+tagline = "Weight gradient radiating from the bone body in all directions"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["Paint", "Rigging"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
