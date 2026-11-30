@@ -1,10 +1,10 @@
 bl_info = {
     "name": "Rigify Color L/R",
     "author": "",
-    "version": (5, 1),
+    "version": (5, 2),
     "blender": (4, 2, 0),
     "category": "Rigging",
-    "description": "Post-gen: CloudRig/Lanaro colors, DEF fix, eyes, asset mechanism, IK/FK switch panels, brow emotions, root/torso shapes",
+    "description": "Post-gen: CloudRig/Lanaro colors, DEF fix, eyes, asset mechanism, IK/FK switch panels, brow emotions, root/torso shapes, keeps rig customizations across regeneration",
 }
 
 import bpy
@@ -12,6 +12,8 @@ import re
 
 from mathutils import Vector
 from rna_prop_ui import rna_idprop_ui_create
+
+from . import kk_preserve
 
 
 # =====================================================================
@@ -1402,6 +1404,16 @@ class RIGIFY_OT_generate_and_color(bpy.types.Operator):
                 and hasattr(context.active_object.data, 'rigify_colors'))
 
     def execute(self, context):
+        metarig = context.active_object
+        target = getattr(metarig.data, 'rigify_target_rig', None)
+        keep = getattr(context.scene, 'kk_keep_customizations', True)
+
+        snap = None
+        pre_objects = set(bpy.data.objects.keys())
+        if keep and target is not None and target.type == 'ARMATURE':
+            snap = kk_preserve.snapshot_rig(target)
+            kk_preserve.store_snapshot(snap)
+
         result = bpy.ops.pose.rigify_generate()
         if 'FINISHED' not in result:
             self.report({'ERROR'}, "Rigify generate failed")
@@ -1422,6 +1434,15 @@ class RIGIFY_OT_generate_and_color(bpy.types.Operator):
         shape_count = setup_root_shapes(rig)
         color_count = color_rig_bones(rig)
 
+        # put back everything that was tuned on the previous rig
+        kept = ''
+        if snap is not None:
+            rep = kk_preserve.restore_rig(rig, snap, pre_objects)
+            context.view_layer.objects.active = rig
+            kept = (f", kept: {len(rep.get('created_bones', []))} bones recreated, "
+                    f"{rep.get('constraints', 0)} constraint fixes, "
+                    f"{rep.get('drivers_restored', 0)} drivers")
+
         self.report({'INFO'},
                      f"Done: {color_count} colored, "
                      f"{stretch_count} stretch fixed, "
@@ -1429,7 +1450,55 @@ class RIGIFY_OT_generate_and_color(bpy.types.Operator):
                      f"{switch_count} IK/FK switches, "
                      f"{brow_count} brow bones, "
                      f"{shape_count} root shapes, "
-                     f"asset={'ok' if asset_ok else 'skip'}")
+                     f"asset={'ok' if asset_ok else 'skip'}" + kept)
+        return {'FINISHED'}
+
+
+def _rig_for_snapshot(context):
+    obj = context.active_object
+    if obj is None or obj.type != 'ARMATURE':
+        return None
+    target = getattr(obj.data, 'rigify_target_rig', None)
+    return target if target is not None else obj
+
+
+class RIGIFY_OT_kk_save_snapshot(bpy.types.Operator):
+    """Store the current state of the generated rig (custom shapes, colors, collections, constraints, drivers, extra bones) in a text block"""
+    bl_idname = "rigify.kk_save_snapshot"
+    bl_label = "Save Rig Snapshot"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return _rig_for_snapshot(context) is not None
+
+    def execute(self, context):
+        rig = _rig_for_snapshot(context)
+        text = kk_preserve.store_snapshot(kk_preserve.snapshot_rig(rig))
+        self.report({'INFO'}, "Snapshot saved to " + text.name)
+        return {'FINISHED'}
+
+
+class RIGIFY_OT_kk_restore_snapshot(bpy.types.Operator):
+    """Re-apply the stored snapshot to the generated rig"""
+    bl_idname = "rigify.kk_restore_snapshot"
+    bl_label = "Restore Rig Snapshot"
+    bl_options = {'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        rig = _rig_for_snapshot(context)
+        return rig is not None and kk_preserve.load_snapshot(rig.name) is not None
+
+    def execute(self, context):
+        rig = _rig_for_snapshot(context)
+        snap = kk_preserve.load_snapshot(rig.name)
+        if context.object and context.object.mode != 'OBJECT':
+            bpy.ops.object.mode_set(mode='OBJECT')
+        active = context.view_layer.objects.active
+        rep = kk_preserve.restore_rig(rig, snap)
+        context.view_layer.objects.active = active
+        self.report({'INFO'}, "Restored: %s" % rep)
         return {'FINISHED'}
 
 
@@ -1443,6 +1512,11 @@ def draw_button(self, context):
             and hasattr(context.active_object.data, 'rigify_colors')):
         self.layout.separator()
         self.layout.operator("rigify.generate_and_color", icon='ARMATURE_DATA')
+        row = self.layout.row(align=True)
+        row.prop(context.scene, "kk_keep_customizations")
+        row = self.layout.row(align=True)
+        row.operator("rigify.kk_save_snapshot", icon='FILE_TICK')
+        row.operator("rigify.kk_restore_snapshot", icon='LOOP_BACK')
 
 
 _panels = []
@@ -1456,7 +1530,16 @@ def _find_rigify_panel():
 
 
 def register():
+    bpy.types.Scene.kk_keep_customizations = bpy.props.BoolProperty(
+        name="Keep Customizations",
+        description="Generate & Color snapshots the existing rig first and restores "
+                    "custom shapes, colors, collections, constraints, drivers and "
+                    "hand-made bones after regeneration",
+        default=True,
+    )
     bpy.utils.register_class(RIGIFY_OT_generate_and_color)
+    bpy.utils.register_class(RIGIFY_OT_kk_save_snapshot)
+    bpy.utils.register_class(RIGIFY_OT_kk_restore_snapshot)
     bpy.utils.register_class(RIGIFY_OT_toggle_switch_bones)
     bpy.utils.register_class(RIGIFY_PT_custom_props)
     panel = _find_rigify_panel()
@@ -1474,7 +1557,10 @@ def unregister():
     _panels.clear()
     bpy.utils.unregister_class(RIGIFY_PT_custom_props)
     bpy.utils.unregister_class(RIGIFY_OT_toggle_switch_bones)
+    bpy.utils.unregister_class(RIGIFY_OT_kk_restore_snapshot)
+    bpy.utils.unregister_class(RIGIFY_OT_kk_save_snapshot)
     bpy.utils.unregister_class(RIGIFY_OT_generate_and_color)
+    del bpy.types.Scene.kk_keep_customizations
 
 
 if __name__ == "__main__":
