@@ -18,6 +18,7 @@ Blender extension repository (Blender 4.2+) with auto-update support.
 | [Bone Gradient](addons/bone_gradient) | Градиент веса от тела кости (капсулы) во все стороны, режим Weight Paint |
 | [Rigify Color L/R](addons/rigify_color_lr) | Кнопка «Generate & Color» для Rigify: цвета костей, фикс DEF, глаза, asset-механизм, IK/FK-переключатели, эмоции бровей, формы root/torso; при перегенерации сохраняет ручные правки рига (виджеты, цвета, слои, констрейнты, драйверы, добавленные кости) |
 | [Reset Bone Custom Properties](addons/reset_bone_custom_props) | Сброс кастом проперти костей к дефолтным значениям (Pose Mode, Alt+T или Pose → Clear Transform) |
+| [WIP Playblast Look](addons/wip_playblast_look) | Вид «сермат» для WIP-плейбластов в один клик: матcап + кавити + контур + лёгкий wireframe, толстые контролы рига без In Front, светлый фон вместо чёрного; кнопка рендера плейбласта по пути из файла и полный откат вьюпорта, костей, мира и темы (3D View → N-панель → WIP Look) |
 
 ## Как выпустить обновление
 

@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "wip_playblast_look"
+version = "1.0.0"
+name = "WIP Playblast Look"
+tagline = "One-click clay viewport look with wireframe and thick rig controls for WIP playblasts"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["3D View", "Animation", "Render"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
