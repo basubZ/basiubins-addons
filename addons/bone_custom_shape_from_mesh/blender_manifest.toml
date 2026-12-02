@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "bone_custom_shape_from_mesh"
+version = "1.2.0"
+name = "Bone Custom Shape from Mesh"
+tagline = "Assign a mesh as bone custom shape, edit it and mirror it L/R"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["Rigging"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]

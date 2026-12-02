@@ -15,6 +15,7 @@ Blender extension repository (Blender 4.2+) with auto-update support.
 
 | Аддон | Описание |
 |---|---|
+| [Bone Custom Shape from Mesh](addons/bone_custom_shape_from_mesh) | Назначить меш кастом шейпом на кость с сохранением положения, быстрый вход в эдит шейпа и возврат к кости, Symmetrize Custom Shape — зеркалит шейп с .L на .R и обратно (Pose Mode → ПКМ / Pose / Bone → Custom Shape) |
 | [Bone Gradient](addons/bone_gradient) | Градиент веса от тела кости (капсулы) во все стороны, режим Weight Paint |
 | [Rigify Color L/R](addons/rigify_color_lr) | Кнопка «Generate & Color» для Rigify: цвета костей, фикс DEF, глаза, asset-механизм, IK/FK-переключатели, эмоции бровей, формы root/torso; при перегенерации сохраняет ручные правки рига (виджеты, цвета, слои, констрейнты, драйверы, добавленные кости) |
 | [Reset Bone Custom Properties](addons/reset_bone_custom_props) | Сброс кастом проперти костей к дефолтным значениям (Pose Mode, Alt+T или Pose → Clear Transform) |
