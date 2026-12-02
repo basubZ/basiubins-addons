@@ -1,0 +1,19 @@
+schema_version = "1.0.0"
+
+id = "kk_simple_limbs_fs"
+version = "1.14.0"
+name = "KK Simple Limbs (Rigify feature set)"
+tagline = "Installs and updates the KK Simple Limbs Rigify feature set"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["Rigging"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Copies the bundled feature set into Rigify's feature set folder"
