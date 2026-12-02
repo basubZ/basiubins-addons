@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Rigify Color L/R",
     "author": "",
-    "version": (5, 2),
+    "version": (5, 3),
     "blender": (4, 2, 0),
     "category": "Rigging",
     "description": "Post-gen: CloudRig/Lanaro colors, DEF fix, eyes, asset mechanism, IK/FK switch panels, brow emotions, root/torso shapes, keeps rig customizations across regeneration",
@@ -584,6 +584,17 @@ def _limb_segments(bones, root, tail):
     return segs
 
 
+def _is_tweak_bone(bone):
+    """Tweak / detail controls stay visible in both IK and FK mode."""
+    if 'tweak' in bone.name.lower():
+        return True
+    for coll in bone.collections:
+        clow = coll.name.lower()
+        if 'tweak' in clow or 'detail' in clow:
+            return True
+    return False
+
+
 def _limb_controls(bones, segs, tail, prop_bone):
     """FK and IK animator controls belonging to exactly this limb."""
     by_length = sorted(segs, key=len, reverse=True)
@@ -592,7 +603,7 @@ def _limb_controls(bones, segs, tail, prop_bone):
         name = bone.name
         if name == prop_bone or name.startswith(MECHANISM_PREFIXES):
             continue
-        if _is_switch_bone(name):
+        if _is_switch_bone(name) or _is_tweak_bone(bone):
             continue
         core = _strip_tail(name, tail)
         if core is None:
@@ -963,6 +974,51 @@ def _drive_widget_scale(rig_obj, limb, claimed):
           % (limb['prop_bone'], limb['segments'], limb['reference'],
              ', '.join(limb['fk']), ', '.join(limb['ik'])))
     return done
+
+
+_DRIVER_COEF_RE = re.compile(r'^\s*(-?\d+(?:\.\d+)?)\s*\*')
+
+
+def release_tweak_widgets(rig_obj):
+    """Remove IK/FK visibility drivers from tweak controls and restore their size.
+
+    Older versions of this add-on (and rigs restored from old snapshots) could
+    hang the IK/FK widget-scale driver on tweak bones, so tweaks shrank away
+    when switching modes. Tweaks must not react to the switch at all.
+    """
+    anim = rig_obj.animation_data
+    if anim is None:
+        return 0
+    fixed = 0
+    for pb in rig_obj.pose.bones:
+        if not _is_tweak_bone(pb.bone):
+            continue
+        path = 'pose.bones["%s"].custom_shape_scale_xyz' % pb.name
+        touched = False
+        for i in range(3):
+            fcurve = anim.drivers.find(path, index=i)
+            if fcurve is None:
+                continue
+            drv = fcurve.driver
+            if not any('IK_FK' in t.data_path
+                       for v in drv.variables for t in v.targets):
+                continue
+            rest = None
+            m = _DRIVER_COEF_RE.match(drv.expression)
+            if m:
+                rest = float(m.group(1))
+            elif WGT_SCALE_KEY in pb.keys():
+                rest = float(pb[WGT_SCALE_KEY][i])
+            if rest is None or abs(rest) < 1e-4:
+                rest = 1.0
+            anim.drivers.remove(fcurve)
+            pb.custom_shape_scale_xyz[i] = rest
+            touched = True
+        if touched:
+            if WGT_SCALE_KEY in pb.keys():
+                del pb[WGT_SCALE_KEY]
+            fixed += 1
+    return fixed
 
 
 def setup_ikfk_switches(rig_obj):
@@ -1443,6 +1499,11 @@ class RIGIFY_OT_generate_and_color(bpy.types.Operator):
                     f"{rep.get('constraints', 0)} constraint fixes, "
                     f"{rep.get('drivers_restored', 0)} drivers")
 
+        # tweaks never follow the IK/FK switch, whatever an old snapshot said
+        tweak_count = release_tweak_widgets(rig)
+        if tweak_count:
+            kept += f", {tweak_count} tweak widgets released"
+
         self.report({'INFO'},
                      f"Done: {color_count} colored, "
                      f"{stretch_count} stretch fixed, "
@@ -1460,6 +1521,25 @@ def _rig_for_snapshot(context):
         return None
     target = getattr(obj.data, 'rigify_target_rig', None)
     return target if target is not None else obj
+
+
+class RIGIFY_OT_kk_release_tweaks(bpy.types.Operator):
+    """Make tweak controls ignore the IK/FK switch on every rig in the file (no regeneration needed)"""
+    bl_idname = "rigify.kk_release_tweaks"
+    bl_label = "Fix Tweak Visibility (All Rigs)"
+    bl_options = {'UNDO'}
+
+    def execute(self, context):
+        total, rigs = 0, 0
+        for obj in bpy.data.objects:
+            if obj.type != 'ARMATURE' or obj.library is not None or obj.pose is None:
+                continue
+            n = release_tweak_widgets(obj)
+            if n:
+                total += n
+                rigs += 1
+        self.report({'INFO'}, "Released %d tweak widgets on %d rigs" % (total, rigs))
+        return {'FINISHED'}
 
 
 class RIGIFY_OT_kk_save_snapshot(bpy.types.Operator):
@@ -1517,6 +1597,7 @@ def draw_button(self, context):
         row = self.layout.row(align=True)
         row.operator("rigify.kk_save_snapshot", icon='FILE_TICK')
         row.operator("rigify.kk_restore_snapshot", icon='LOOP_BACK')
+        self.layout.operator("rigify.kk_release_tweaks", icon='HIDE_OFF')
 
 
 _panels = []
@@ -1540,6 +1621,7 @@ def register():
     bpy.utils.register_class(RIGIFY_OT_generate_and_color)
     bpy.utils.register_class(RIGIFY_OT_kk_save_snapshot)
     bpy.utils.register_class(RIGIFY_OT_kk_restore_snapshot)
+    bpy.utils.register_class(RIGIFY_OT_kk_release_tweaks)
     bpy.utils.register_class(RIGIFY_OT_toggle_switch_bones)
     bpy.utils.register_class(RIGIFY_PT_custom_props)
     panel = _find_rigify_panel()
@@ -1557,6 +1639,7 @@ def unregister():
     _panels.clear()
     bpy.utils.unregister_class(RIGIFY_PT_custom_props)
     bpy.utils.unregister_class(RIGIFY_OT_toggle_switch_bones)
+    bpy.utils.unregister_class(RIGIFY_OT_kk_release_tweaks)
     bpy.utils.unregister_class(RIGIFY_OT_kk_restore_snapshot)
     bpy.utils.unregister_class(RIGIFY_OT_kk_save_snapshot)
     bpy.utils.unregister_class(RIGIFY_OT_generate_and_color)

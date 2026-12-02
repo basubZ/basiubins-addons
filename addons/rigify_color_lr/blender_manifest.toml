@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "rigify_color_lr"
-version = "5.2.0"
+version = "5.3.0"
 name = "Rigify Color L/R"
 tagline = "Rigify post-gen: colors, IK/FK switches, brows, asset mechanism"
 maintainer = "Basiubins Animation Corp"
