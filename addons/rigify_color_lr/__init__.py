@@ -1,7 +1,7 @@
 bl_info = {
     "name": "Rigify Color L/R",
     "author": "",
-    "version": (5, 3),
+    "version": (5, 3, 1),
     "blender": (4, 2, 0),
     "category": "Rigging",
     "description": "Post-gen: CloudRig/Lanaro colors, DEF fix, eyes, asset mechanism, IK/FK switch panels, brow emotions, root/torso shapes, keeps rig customizations across regeneration",
@@ -651,6 +651,11 @@ def _find_limbs(rig_obj):
             continue
 
         split = _split_prop_bone(pb.name)
+        if split is None and isinstance(pb.get('ikfk_limb'), str):
+            # Property bone without "_parent" in its name (e.g. leg_hip_ik.L):
+            # the rig names its limb in 'ikfk_limb', the side comes from the name.
+            dot = pb.name.find('.')
+            split = (pb['ikfk_limb'], pb.name[dot:] if dot >= 0 else '')
         if split is None:
             print("[ikfk] %s: not a Rigify <limb>_parent bone, skipped" % pb.name)
             continue

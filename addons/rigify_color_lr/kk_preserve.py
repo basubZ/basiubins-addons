@@ -26,6 +26,16 @@ Rules
     * Bones that disappeared are recreated; a new bone that looks like a
       renamed one (same widget, same spot) is renamed back instead.
     * Widgets created by the generation that end up unused are deleted.
+    * Baseline: after every generation the fresh pipeline output is stored
+      ("KK_baseline_<rig>"). Parents, edit flags and constraint stacks of
+      generated bones are restored only where the old rig differed from the
+      previous baseline, i.e. where they were changed by hand. Metarig edits
+      (a leg reparented to another bone, new constraint targets) now come
+      through. Without a baseline (first run) those are left as generated.
+      The same goes for bone collections (membership, collections added or
+      removed in the metarig), widgets, colors, locks and custom properties.
+      If the metarig changed a setting this time, the metarig wins even over
+      an earlier hand edit of that setting.
 """
 
 import bpy
@@ -37,6 +47,7 @@ from mathutils import Vector
 
 
 SNAPSHOT_TEXT_PREFIX = "KK_snapshot_"
+BASELINE_TEXT_PREFIX = "KK_baseline_"
 POS_TOL = 1e-4
 ROLL_TOL = math.radians(1.0)
 MECH_PREFIXES = ('ORG-', 'DEF-', 'MCH-')
@@ -456,6 +467,55 @@ def store_snapshot(snap):
     return text
 
 
+def store_baseline(snap):
+    name = BASELINE_TEXT_PREFIX + snap['rig']
+    text = bpy.data.texts.get(name) or bpy.data.texts.new(name)
+    text.clear()
+    text.write(json.dumps(snap, default=str))
+    text.use_fake_user = True
+    return text
+
+
+def load_baseline(rig_name):
+    text = bpy.data.texts.get(BASELINE_TEXT_PREFIX + rig_name)
+    if text is None:
+        return None
+    try:
+        return json.loads(text.as_string())
+    except ValueError:
+        return None
+
+
+EDIT_KEYS = ('parent', 'connect', 'deform', 'inherit_scale', 'inherit_rot',
+             'local_loc', 'relpar', 'bbone_segments', 'hide')
+
+
+def _hand_made(name, snap, base, fresh_names):
+    """True for bones the generator did not make (added by hand)."""
+    if base is not None:
+        return name not in base['bones']
+    # no baseline: a bone that has an ORG counterpart comes from the metarig
+    return name not in fresh_names and _org_name(name) not in fresh_names \
+        and _org_name(name) not in snap['bones']
+
+
+FRESH = {}
+
+
+def _edited(name, key, snap, base):
+    """True if the old rig differs from the previous generation output here
+    (changed by hand) and the metarig did not change it this time."""
+    if base is None:
+        return False
+    bb = base['bones'].get(name)
+    if bb is None:
+        return True
+    fb = FRESH.get('bones', {}).get(name)
+    if fb is not None and _norm(fb.get(key)) != _norm(bb.get(key)):
+        return False                    # the metarig changed it: metarig wins
+    return _norm(snap['bones'][name].get(key)) != _norm(bb.get(key))
+
+
 def load_snapshot(rig_name):
     text = bpy.data.texts.get(SNAPSHOT_TEXT_PREFIX + rig_name)
     if text is None:
@@ -507,7 +567,7 @@ def _find_renames(rig, snap):
     return renames
 
 
-def _restore_edit(rig, snap, report):
+def _restore_edit(rig, snap, report, base=None, fresh_names=None):
     snap_bones = snap['bones']
     renames = _find_renames(rig, snap)
     for old, new in renames.items():
@@ -517,9 +577,15 @@ def _restore_edit(rig, snap, report):
     bpy.ops.object.mode_set(mode='EDIT')
     ebs = rig.data.edit_bones
 
+    manual = fresh_names is None          # manual restore: put everything back
+    fresh_names = set(fresh_names) if fresh_names is not None else set(b.name for b in ebs)
     created = []
+    skipped = []
     for name, sb in snap_bones.items():
         if ebs.get(name) is None:
+            if not manual and not _hand_made(name, snap, base, fresh_names):
+                skipped.append(name)     # generated bone the metarig no longer makes
+                continue
             eb = ebs.new(name)
             eb.head = sb['head']
             eb.tail = sb['tail']
@@ -556,7 +622,13 @@ def _restore_edit(rig, snap, report):
         eb = ebs.get(name)
         if eb is None:
             continue
-        want_parent = ebs.get(sb['parent']) if sb['parent'] else None
+        own = manual or name in created or _hand_made(name, snap, base, fresh_names)
+        if not own and not any(_edited(name, k, snap, base) for k in EDIT_KEYS):
+            continue                     # generated bone, untouched by hand
+        if own or _edited(name, 'parent', snap, base):
+            want_parent = ebs.get(sb['parent']) if sb['parent'] else None
+        else:
+            want_parent = eb.parent
         if sb['parent'] and want_parent is None:
             want_parent = eb.parent         # parent is gone, keep what we have
         if eb.parent != want_parent:
@@ -568,6 +640,8 @@ def _restore_edit(rig, snap, report):
                           ('use_local_location', 'local_loc'),
                           ('use_relative_parent', 'relpar'),
                           ('bbone_segments', 'bbone_segments'), ('hide', 'hide')):
+            if not own and not _edited(name, key, snap, base):
+                continue
             if getattr(eb, attr) != sb[key]:
                 try:
                     setattr(eb, attr, sb[key])
@@ -577,20 +651,36 @@ def _restore_edit(rig, snap, report):
 
     bpy.ops.object.mode_set(mode='OBJECT')
     report['created_bones'] = sorted(created)
+    report['not_recreated'] = sorted(skipped)
     report['geometry_restored'] = sorted(geo)
     report['edit_flags'] = flags
 
 
-def _restore_collections(rig, snap):
+def _restore_collections(rig, snap, base=None, generated=False):
+    """Bring back bone collections made by hand and hand-made visibility.
+
+    With a baseline only what was changed on the rig by hand comes back, so
+    collections added or removed in the metarig are respected."""
     arm = rig.data
+    base_colls = {cd['name']: cd for cd in base['collections']} if base and 'collections' in base else None
     for cd in snap['collections']:
-        if arm.collections_all.get(cd['name']) is None:
-            parent = arm.collections_all.get(cd['parent']) if cd['parent'] else None
-            arm.collections.new(cd['name'], parent=parent)
+        if arm.collections_all.get(cd['name']) is not None:
+            continue
+        if base_colls is not None and cd['name'] in base_colls:
+            continue                    # generated before, the metarig dropped it
+        if generated and base_colls is None:
+            continue                    # no baseline: trust the metarig
+        parent = arm.collections_all.get(cd['parent']) if cd['parent'] else None
+        arm.collections.new(cd['name'], parent=parent)
     for cd in snap['collections']:
         c = arm.collections_all.get(cd['name'])
-        if c is not None and c.is_visible != cd['visible']:
-            c.is_visible = cd['visible']
+        if c is None or c.is_visible == cd['visible']:
+            continue
+        if base_colls is not None:
+            bc = base_colls.get(cd['name'])
+            if bc is not None and bc.get('visible') == cd['visible']:
+                continue                # not toggled by hand
+        c.is_visible = cd['visible']
 
 
 def _restore_constraints(pb, wanted, rig):
@@ -619,62 +709,96 @@ def _restore_constraints(pb, wanted, rig):
     return touched
 
 
-def _restore_pose(rig, snap, report):
+def _restore_pose(rig, snap, report, base=None, fresh_names=None):
     counts = dict(shapes=0, colors=0, collections=0, locks=0, props=0, constraints=0)
     arm = rig.data
+    manual = fresh_names is None
     for name, sb in snap['bones'].items():
         pb = rig.pose.bones.get(name)
         if pb is None:
             continue
         b = pb.bone
+        own = manual or _hand_made(name, snap, base, fresh_names)
+        bb = base['bones'].get(name) if base else None
 
-        shape = bpy.data.objects.get(sb['shape']) if sb['shape'] else None
-        if sb['shape'] is None or shape is not None:
-            if pb.custom_shape != shape:
-                pb.custom_shape = shape
-                counts['shapes'] += 1
-        st = bpy.data.objects.get(sb['shape_transform']) if sb['shape_transform'] else None
-        if sb['shape_transform'] is None or st is not None:
-            pb.custom_shape_transform = st
-        pb.custom_shape_translation = sb['shape_loc']
-        pb.custom_shape_rotation_euler = sb['shape_rot']
-        pb.custom_shape_scale_xyz = sb['shape_scale']
-        pb.custom_shape_wire_width = sb['wire']
-        pb.use_custom_shape_bone_size = sb['bonesize']
-        b.show_wire = sb['show_wire']
+        def chg(*keys):
+            """Restore this setting? Hand-made bones and manual restores: always.
+            Generated bones: only where the old rig differs from the baseline."""
+            if own:
+                return True
+            if base is None:
+                # first run without a baseline: keep the old behaviour for the
+                # look of the controls, but let the metarig decide membership
+                return 'collections' not in keys
+            if bb is None:
+                return True
+            return any(_edited(name, k, snap, base) for k in keys)
 
-        if (_norm(_ser_color(pb.color)) != _norm(sb['pose_color'])
+        if chg('shape'):
+            shape = bpy.data.objects.get(sb['shape']) if sb['shape'] else None
+            if sb['shape'] is None or shape is not None:
+                if pb.custom_shape != shape:
+                    pb.custom_shape = shape
+                    counts['shapes'] += 1
+        if chg('shape_transform'):
+            st = bpy.data.objects.get(sb['shape_transform']) if sb['shape_transform'] else None
+            if sb['shape_transform'] is None or st is not None:
+                pb.custom_shape_transform = st
+        if chg('shape_loc'):
+            pb.custom_shape_translation = sb['shape_loc']
+        if chg('shape_rot'):
+            pb.custom_shape_rotation_euler = sb['shape_rot']
+        if chg('shape_scale'):
+            pb.custom_shape_scale_xyz = sb['shape_scale']
+        if chg('wire'):
+            pb.custom_shape_wire_width = sb['wire']
+        if chg('bonesize'):
+            pb.use_custom_shape_bone_size = sb['bonesize']
+        if chg('show_wire'):
+            b.show_wire = sb['show_wire']
+
+        if chg('pose_color', 'bone_color') and (
+                _norm(_ser_color(pb.color)) != _norm(sb['pose_color'])
                 or _norm(_ser_color(b.color)) != _norm(sb['bone_color'])):
             _apply_color(pb.color, sb['pose_color'])
             _apply_color(b.color, sb['bone_color'])
             counts['colors'] += 1
 
-        want = set(sb['collections'])
-        have = set(c.name for c in b.collections)
-        if want != have:
-            for c in list(b.collections):
-                if c.name not in want:
-                    c.unassign(b)
-            for cname in want - have:
-                c = arm.collections_all.get(cname)
-                if c is not None:
-                    c.assign(b)
-            counts['collections'] += 1
+        if chg('collections'):
+            want = set(sb['collections'])
+            have = set(c.name for c in b.collections)
+            if want != have:
+                for c in list(b.collections):
+                    if c.name not in want:
+                        c.unassign(b)
+                for cname in want - have:
+                    c = arm.collections_all.get(cname)
+                    if c is not None:
+                        c.assign(b)
+                counts['collections'] += 1
 
-        locks = ([list(pb.lock_location), list(pb.lock_rotation), pb.lock_rotation_w,
-                  pb.lock_rotations_4d, list(pb.lock_scale), pb.rotation_mode])
-        want_locks = [sb['lock_loc'], sb['lock_rot'], sb['lock_rot_w'], sb['lock_rot4d'],
-                      sb['lock_scale'], sb['rotation_mode']]
-        if locks != want_locks:
-            pb.rotation_mode = sb['rotation_mode']
-            pb.lock_location = sb['lock_loc']
-            pb.lock_rotation = sb['lock_rot']
-            pb.lock_rotation_w = sb['lock_rot_w']
-            pb.lock_rotations_4d = sb['lock_rot4d']
-            pb.lock_scale = sb['lock_scale']
-            counts['locks'] += 1
+        if chg('lock_loc', 'lock_rot', 'lock_rot_w', 'lock_rot4d', 'lock_scale', 'rotation_mode'):
+            locks = ([list(pb.lock_location), list(pb.lock_rotation), pb.lock_rotation_w,
+                      pb.lock_rotations_4d, list(pb.lock_scale), pb.rotation_mode])
+            want_locks = [sb['lock_loc'], sb['lock_rot'], sb['lock_rot_w'], sb['lock_rot4d'],
+                          sb['lock_scale'], sb['rotation_mode']]
+            if locks != want_locks:
+                pb.rotation_mode = sb['rotation_mode']
+                pb.lock_location = sb['lock_loc']
+                pb.lock_rotation = sb['lock_rot']
+                pb.lock_rotation_w = sb['lock_rot_w']
+                pb.lock_rotations_4d = sb['lock_rot4d']
+                pb.lock_scale = sb['lock_scale']
+                counts['locks'] += 1
 
+        base_props = (bb or {}).get('props', {}) if base else {}
         for k, pd in sb['props'].items():
+            if not own and base is not None and bb is not None and k in base_props:
+                fresh_props = FRESH.get('bones', {}).get(name, {}).get('props', {})
+                if _norm(base_props[k]) == _norm(pd):
+                    continue            # property not changed by hand
+                if k in fresh_props and _norm(fresh_props[k]) != _norm(base_props[k]):
+                    continue            # the generator changed it: generator wins
             if k in pb.keys():
                 cur = _ser_prop(pb, k)
                 if cur is not None and _norm(cur) == _norm(pd):
@@ -685,7 +809,9 @@ def _restore_pose(rig, snap, report):
             except Exception:
                 pass
 
-        counts['constraints'] += _restore_constraints(pb, sb['constraints'], rig)
+        hand = fresh_names is not None and _hand_made(name, snap, base, fresh_names)
+        if hand or _edited(name, 'constraints', snap, base) or fresh_names is None:
+            counts['constraints'] += _restore_constraints(pb, sb['constraints'], rig)
     report.update(counts)
 
 
@@ -700,14 +826,45 @@ def _cleanup_collections(rig, snap, report):
     report['empty_collections_removed'] = removed
 
 
-def _restore_drivers(rig, snap, report):
+def _drv_missing_bones(rig, d):
+    """True if the serialized driver reads a pose bone the rig no longer has."""
+    import re
+    bones = rig.data.bones
+    for v in d.get('variables', []):
+        for t in v.get('targets', []):
+            tid = t.get('id')
+            if not (isinstance(tid, dict) and tid.get('__is_rig__')):
+                continue
+            for name in re.findall(r'pose\.bones\["([^"]+)"\]', t.get('data_path') or ''):
+                if name not in bones:
+                    return True
+            bt = t.get('bone_target')
+            if bt and bt not in bones:
+                return True
+    return False
+
+
+def _restore_drivers(rig, snap, report, base=None):
     want = {(d['owner'], d['path'], d['index']): d for d in snap['drivers']}
+    base_drv = None
+    if base is not None:
+        base_drv = {(d['owner'], d['path'], d['index']): d for d in base.get('drivers', [])}
     made = 0
     for key, d in want.items():
         owner = _owner(rig, d['owner'])
         fc = _find_fc(owner, d['path'], d['index'])
         if fc is not None and _norm(_ser_driver(fc, d['owner'], rig)) == _norm(d):
             continue
+        if base_drv is not None and key in base_drv and fc is None:
+            continue            # the generator dropped this driver
+        if _drv_missing_bones(rig, d):
+            continue            # reads a bone that is gone
+        if base_drv is not None and key in base_drv and fc is not None:
+            bd = _norm(base_drv[key])
+            if _norm(d) == bd:
+                continue        # not edited by hand: keep the fresh driver
+            if _norm(_ser_driver(fc, d['owner'], rig)) != bd:
+                continue        # the generator changed it: the fresh one wins
         if not _path_ok(owner, d['path']):
             continue
         try:
@@ -760,11 +917,23 @@ def restore_rig(rig, snap, pre_objects=None):
         bpy.ops.object.mode_set(mode='OBJECT')
     view_layer.objects.active = rig
 
-    _restore_edit(rig, snap, report)
-    _restore_collections(rig, snap)
-    _restore_pose(rig, snap, report)
+    # pre_objects is passed by Generate & Color: the rig is fresh pipeline output
+    generated = pre_objects is not None
+    base = load_baseline(rig.name) if generated else None
+    fresh_names = None
+    FRESH.clear()
+    if generated:
+        fresh = snapshot_rig(rig)
+        fresh_names = set(fresh['bones'])
+        store_baseline(fresh)
+        FRESH.update(fresh)
+    report['baseline'] = 'used' if base is not None else ('none, generated bones kept as made' if generated else 'manual restore')
+
+    _restore_edit(rig, snap, report, base, fresh_names)
+    _restore_collections(rig, snap, base, generated)
+    _restore_pose(rig, snap, report, base, fresh_names)
     _cleanup_collections(rig, snap, report)
-    _restore_drivers(rig, snap, report)
+    _restore_drivers(rig, snap, report, base)
 
     for k, pd in snap.get('objprops', {}).items():
         if k not in rig.keys():
