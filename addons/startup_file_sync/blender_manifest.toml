@@ -1,0 +1,19 @@
+schema_version = "1.0.0"
+
+id = "startup_file_sync"
+version = "1.0.0"
+name = "Startup File Sync"
+tagline = "Keeps startup.blend the same on every computer through GitHub"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["System"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Copies the bundled startup.blend into Blender's config folder and publishes it to the local git clone"
