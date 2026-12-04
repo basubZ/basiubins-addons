@@ -1,0 +1,16 @@
+schema_version = "1.0.0"
+
+id = "sculpt_frames"
+version = "1.0.0"
+name = "Sculpt Frames"
+tagline = "Frame-by-frame sculpting with shape keys: press + to add a frame"
+maintainer = "Basiubins Animation Corp"
+type = "add-on"
+
+website = "https://github.com/basubZ/basiubins-addons"
+
+tags = ["Animation", "Sculpt"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
