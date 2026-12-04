@@ -16,6 +16,7 @@ Blender extension repository (Blender 4.2+) with auto-update support.
 | Аддон | Описание |
 |---|---|
 | [Bone Custom Shape from Mesh](addons/bone_custom_shape_from_mesh) | Назначить меш кастом шейпом на кость с сохранением положения, быстрый вход в эдит шейпа и возврат к кости, Symmetrize Custom Shape — зеркалит шейп с .L на .R и обратно (Pose Mode → ПКМ / Pose / Bone → Custom Shape) |
+| [Copy Only Selected](addons/copy_only_selected) | Ctrl/Cmd+C в Object Mode копирует только выделенные объекты — без родителей, целей констрейнтов и объектов из модификаторов (если они не выделены). Опции в настройках аддона |
 | [Bone Gradient](addons/bone_gradient) | Градиент веса от тела кости (капсулы) во все стороны, режим Weight Paint |
 | [Rigify Color L/R](addons/rigify_color_lr) | Кнопка «Generate & Color» для Rigify: цвета костей, фикс DEF, глаза, asset-механизм, IK/FK-переключатели, эмоции бровей, формы root/torso; при перегенерации сохраняет ручные правки рига (виджеты, цвета, слои, констрейнты, драйверы, добавленные кости), а изменения метарига и генератора (паренты, констрейнты, драйверы) доходят до нового рига |
 | [KK Simple Limbs (Rigify feature set)](addons/kk_simple_limbs_fs) | Фьючер-сет Rigify KK Simple Limbs (ноги, руки, глаза, рты, брови степлера и антистеплера). При включении и каждом обновлении сам кладёт фьючер-сет в папку Rigify и обновляет типы ригов — без zip и Install Feature Set from File. Правки фьючер-сета делаются в `addons/kk_simple_limbs_fs/feature_set/kk_simple_limbs/` |
